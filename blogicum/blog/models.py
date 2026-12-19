@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.db import models
+from django.utils.text import slugify
 
 from core.constants import FIELDS_MAX_LENGTH, STR_LENGTH
 from core.models import PublishedAndCreatedAt
@@ -35,6 +36,18 @@ class Category(PublishedAndCreatedAt):
         # на русском языке.
         verbose_name = 'категория'
         verbose_name_plural = 'Категории'
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            base_slug = slugify(self.title) or 'category'
+            self.slug = base_slug
+            suffix = 2
+            while type(self).objects.exclude(pk=self.pk).filter(
+                slug=self.slug
+            ).exists():
+                self.slug = f'{base_slug}-{suffix}'
+                suffix += 1
+        super().save(*args, **kwargs)
 
     # Можно лучше:
     # Так как длина этого поля может быть большой, лучше его срезать
@@ -80,6 +93,7 @@ class Post(PublishedAndCreatedAt):
         # Надо исправить:
         # По ТЗ это поле не обязательное, поэтому ставим blank=True
         blank=True, null=True,
+        related_name='posts',
         # Надо исправить:
         # По ТЗ on_delete должен быть равен SET_NULL
         on_delete=models.SET_NULL,
@@ -87,12 +101,20 @@ class Post(PublishedAndCreatedAt):
     )
     category = models.ForeignKey(
         # Надо исправить:
-        # По ТЗ тут blank=True не нужен.
-        Category, null=True, related_name='posts',
+        # При удалении категории публикация может остаться без категории.
+        Category, blank=True, null=True, related_name='posts',
         on_delete=models.SET_NULL,
         verbose_name='Категория'
     )
     image = models.ImageField('Изображение', upload_to='posts/', blank=True)
+
+    def save(self, *args, **kwargs):
+        if self.category_id is None:
+            self.category, _ = Category.objects.get_or_create(
+                slug='bez-kategorii',
+                defaults={'title': 'Без категории'},
+            )
+        super().save(*args, **kwargs)
 
     # Надо исправить:
     # Так как у поста, мы переопределяем сортировку, то наследовать
